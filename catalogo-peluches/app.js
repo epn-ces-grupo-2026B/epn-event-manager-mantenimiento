@@ -5,11 +5,7 @@
 
 const API_BASE = 'http://localhost:3000';
 
-/* ---------- Catálogo de peluches (datos locales) ----------
-   Estos datos viven en el frontend. Cada vez que se registra
-   uno nuevo via el formulario, se envía un evento CREATE a la
-   API y se agrega al array en memoria durante la sesión.
-   ---------------------------------------------------------- */
+/* ---------- Catálogo de peluches (datos locales) ---------- */
 const CATALOG = [
   {
     id: 1, nombre: 'Osito Canela', categoria: 'Osos',
@@ -96,12 +92,12 @@ function getActionIcon(action) {
 function formatDate(str) {
   if (!str) return 'Sin fecha';
   const d = new Date(str);
-  if (isNaN(d)) return str;          // si no es parseable, mostramos raw
+  if (isNaN(d)) return str;
   return d.toLocaleString('es-EC');
 }
 
 function extractTimestamp(ev) {
-  return ev.recorded_at ?? ev.timestamp ?? ev.createdAt ?? ev.event_date ?? null;
+  return ev.occurredAt ?? ev.recorded_at ?? ev.timestamp ?? ev.createdAt ?? ev.event_date ?? null;
 }
 
 /* ==========================================
@@ -114,13 +110,13 @@ async function checkApiHealth() {
   try {
     const res = await fetch(`${API_BASE}/health`, { signal: AbortSignal.timeout(4000) });
     if (res.ok) {
-      dot.className  = 'status-dot ok';
+      dot.className    = 'status-dot ok';
       text.textContent = 'API conectada';
     } else {
       throw new Error(`HTTP ${res.status}`);
     }
   } catch {
-    dot.className  = 'status-dot err';
+    dot.className    = 'status-dot err';
     text.textContent = 'API sin conexión';
   }
 }
@@ -150,6 +146,7 @@ function buildCard(p) {
     <div class="card-badges">${sizeBadge}${stockBadge}</div>
     <div class="card-footer">
       <button class="btn-detail" data-id="${p.id}">Ver detalle</button>
+      <button class="btn-delete-card" data-id="${p.id}" title="Eliminar peluche">🗑️</button>
     </div>
   `;
 
@@ -157,6 +154,12 @@ function buildCard(p) {
     e.stopPropagation();
     openModal(p);
   });
+
+  card.querySelector('.btn-delete-card').addEventListener('click', (e) => {
+    e.stopPropagation();
+    confirmDelete(p);
+  });
+
   card.addEventListener('click', () => openModal(p));
   return card;
 }
@@ -190,6 +193,49 @@ function applyFilters() {
 }
 
 /* ==========================================
+   ELIMINAR PELUCHE
+   ========================================== */
+
+async function confirmDelete(p) {
+  // Confirmación visual simple antes de borrar
+  if (!window.confirm(`¿Eliminar "${p.nombre}" del catálogo?\nEsto enviará un evento DELETE a la API.`)) return;
+  await deletePeluche(p);
+}
+
+async function deletePeluche(p) {
+  try {
+    const res = await fetch(`${API_BASE}/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source:      'catalogo-web',
+        entity:      p.categoria,
+        action:      'DELETE',
+        title:       p.nombre,
+        description: `Peluche eliminado: ${p.nombre}`,
+        payload:     { peluche_id: p.id, precio: p.precio, tamano: p.tamano },
+      }),
+    });
+
+    if (res.ok) {
+      // Eliminar del array en memoria
+      const idx = CATALOG.findIndex(c => c.id === p.id);
+      if (idx !== -1) CATALOG.splice(idx, 1);
+
+      showToast(`"${p.nombre}" eliminado del catálogo 🗑️`, 'info');
+      closeModal();
+      applyFilters(); // refrescar grid con filtros activos
+    } else {
+      const err = await res.json().catch(() => ({}));
+      const msg = Array.isArray(err.message) ? err.message.join(' · ') : (err.message ?? `Error ${res.status}`);
+      showToast(`Error al eliminar: ${msg}`, 'error');
+    }
+  } catch {
+    showToast('No se pudo conectar con la API', 'error');
+  }
+}
+
+/* ==========================================
    MODAL DE DETALLE
    ========================================== */
 
@@ -206,6 +252,7 @@ function openModal(p) {
     : `<span class="badge badge-nostock">Sin stock</span>`;
   const sizeBadge = p.tamano
     ? `<span class="badge badge-size">${p.tamano}</span>` : '';
+
   document.getElementById('modalBadges').innerHTML = `
     <span class="badge" style="background:var(--pink-light);color:var(--pink-dark);border-color:var(--pink)">${p.categoria}</span>
     ${sizeBadge}${stockBadge}
@@ -260,20 +307,20 @@ async function registerQueryEvent(p) {
 async function handleAddPeluche(e) {
   e.preventDefault();
 
-  const nombre   = document.getElementById('f-nombre').value.trim();
-  const categoria= document.getElementById('f-categoria').value;
-  const precio   = parseFloat(document.getElementById('f-precio').value);
-  const tamano   = document.getElementById('f-tamano').value;
-  const stock    = parseInt(document.getElementById('f-stock').value) || 0;
-  const emoji    = document.getElementById('f-emoji').value.trim() || '🧸';
-  const desc     = document.getElementById('f-desc').value.trim();
+  const nombre    = document.getElementById('f-nombre').value.trim();
+  const categoria = document.getElementById('f-categoria').value;
+  const precio    = parseFloat(document.getElementById('f-precio').value);
+  const tamano    = document.getElementById('f-tamano').value;
+  const stock     = parseInt(document.getElementById('f-stock').value) || 0;
+  const emoji     = document.getElementById('f-emoji').value.trim() || '🧸';
+  const desc      = document.getElementById('f-desc').value.trim();
 
-  // Validación básica visual
+  // Validación visual
   let valid = true;
   [
-    ['f-nombre',   !nombre],
-    ['f-categoria',!categoria],
-    ['f-precio',   !precio || precio <= 0],
+    ['f-nombre',    !nombre],
+    ['f-categoria', !categoria],
+    ['f-precio',    !precio || precio <= 0],
   ].forEach(([id, bad]) => {
     const el = document.getElementById(id);
     el.classList.toggle('invalid', bad);
@@ -288,7 +335,7 @@ async function handleAddPeluche(e) {
   const btnLabel   = submitBtn.querySelector('.btn-label');
   const btnSpinner = submitBtn.querySelector('.btn-spinner');
 
-  submitBtn.disabled = true;
+  submitBtn.disabled   = true;
   btnLabel.textContent = 'Registrando…';
   btnSpinner.classList.remove('hidden');
 
@@ -307,14 +354,20 @@ async function handleAddPeluche(e) {
     });
 
     if (res.ok) {
-      // Agregar al catálogo en memoria
+      // Agregar al array y refrescar el catálogo visualmente
       const newItem = { id: nextId++, nombre, categoria, precio, tamano, stock, emoji, descripcion: desc };
       CATALOG.push(newItem);
 
-      showFormMsg(`"${nombre}" registrado correctamente en la API 🎉`, 'success');
-      showToast(`Peluche "${nombre}" agregado al catálogo 🧸`, 'success');
+      // ✅ FIX: refrescar el grid con los filtros activos para que aparezca la nueva card
+      applyFilters();
+
+      showFormMsg(`"${nombre}" agregado al catálogo correctamente 🎉`, 'success');
+      showToast(`Peluche "${nombre}" agregado 🧸`, 'success');
       e.target.reset();
       document.querySelectorAll('.invalid').forEach(el => el.classList.remove('invalid'));
+
+      // Ir al catálogo para ver el nuevo peluche
+      document.querySelector('[data-tab="catalogo"]').click();
     } else {
       const err = await res.json().catch(() => ({}));
       const msg = Array.isArray(err.message) ? err.message.join(' · ') : (err.message ?? `Error ${res.status}`);
@@ -323,7 +376,7 @@ async function handleAddPeluche(e) {
   } catch {
     showFormMsg('No se pudo conectar con la API. ¿Está corriendo el servidor?', 'error');
   } finally {
-    submitBtn.disabled = false;
+    submitBtn.disabled   = false;
     btnLabel.textContent = 'Registrar peluche';
     btnSpinner.classList.add('hidden');
   }
@@ -332,7 +385,7 @@ async function handleAddPeluche(e) {
 function showFormMsg(text, type) {
   const el = document.getElementById('formMsg');
   el.textContent = text;
-  el.className = `form-message ${type}`;
+  el.className   = `form-message ${type}`;
   el.classList.remove('hidden');
   setTimeout(() => el.classList.add('hidden'), 5000);
 }
@@ -347,7 +400,7 @@ async function loadActivity() {
   container.innerHTML = '<p class="loading-msg">Cargando…</p>';
 
   try {
-    const res  = await fetch(`${API_BASE}/events`);
+    const res = await fetch(`${API_BASE}/events`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     let events = await res.json();
 
@@ -360,10 +413,10 @@ async function loadActivity() {
 
     container.innerHTML = '';
     events.forEach(ev => {
-      const item = document.createElement('div');
+      const item   = document.createElement('div');
       item.className = 'activity-item';
-      const action = (ev.action ?? '').toUpperCase();
-      const rawDate = extractTimestamp(ev);
+      const action   = (ev.action ?? '').toUpperCase();
+      const rawDate  = extractTimestamp(ev);
 
       item.innerHTML = `
         <div class="activity-icon ${action}">${getActionIcon(action)}</div>
@@ -391,16 +444,16 @@ async function loadStats() {
   grid.innerHTML = '<p class="loading-msg">Cargando…</p>';
 
   try {
-    const res  = await fetch(`${API_BASE}/stats`);
+    const res   = await fetch(`${API_BASE}/stats`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const stats = await res.json();
 
     const cards = [
-      { label: 'CREATE', icon: '🟢', value: stats.create  ?? 0 },
-      { label: 'UPDATE', icon: '🟡', value: stats.update  ?? 0 },
-      { label: 'DELETE', icon: '🔴', value: stats.delete  ?? 0 },
-      { label: 'QUERY',  icon: '🔵', value: stats.query   ?? 0 },
-      { label: 'TOTAL',  icon: '🧸', value: stats.total   ?? 0 },
+      { label: 'CREATE', icon: '🟢', value: stats.create ?? 0 },
+      { label: 'UPDATE', icon: '🟡', value: stats.update ?? 0 },
+      { label: 'DELETE', icon: '🔴', value: stats.delete ?? 0 },
+      { label: 'QUERY',  icon: '🔵', value: stats.query  ?? 0 },
+      { label: 'TOTAL',  icon: '🧸', value: stats.total  ?? 0 },
     ];
 
     grid.innerHTML = '';
@@ -425,7 +478,7 @@ function drawBarChart(stats) {
   const canvas = document.getElementById('statsChart');
   const ctx    = canvas.getContext('2d');
 
-  const data   = [
+  const data = [
     { label: 'CREATE', value: stats.create ?? 0, color: '#34d399' },
     { label: 'UPDATE', value: stats.update ?? 0, color: '#fbbf24' },
     { label: 'DELETE', value: stats.delete ?? 0, color: '#f87171' },
@@ -442,40 +495,32 @@ function drawBarChart(stats) {
   const padL = 40, padR = 20, padT = 20, padB = 50;
   const chartW = W - padL - padR;
   const chartH = H - padT - padB;
-
   const maxVal = Math.max(...data.map(d => d.value), 1);
   const barW   = (chartW / data.length) * 0.55;
   const gap    = (chartW / data.length) * 0.45;
 
   ctx.clearRect(0, 0, W, H);
-
-  // Fondo
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, W, H);
 
   // Líneas de guía
   ctx.strokeStyle = '#f0d4e8';
-  ctx.lineWidth = 1;
-  const ticks = 4;
-  for (let i = 0; i <= ticks; i++) {
-    const y = padT + (chartH / ticks) * i;
-    ctx.beginPath();
-    ctx.moveTo(padL, y);
-    ctx.lineTo(padL + chartW, y);
-    ctx.stroke();
-    ctx.fillStyle = '#9ca3af';
-    ctx.font = '11px Segoe UI, system-ui, sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText(Math.round(maxVal * (1 - i / ticks)), padL - 6, y + 4);
+  ctx.lineWidth   = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (chartH / 4) * i;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + chartW, y); ctx.stroke();
+    ctx.fillStyle  = '#9ca3af';
+    ctx.font       = '11px Segoe UI, system-ui, sans-serif';
+    ctx.textAlign  = 'right';
+    ctx.fillText(Math.round(maxVal * (1 - i / 4)), padL - 6, y + 4);
   }
 
   // Barras
   data.forEach((d, i) => {
-    const x   = padL + i * (barW + gap) + gap / 2;
-    const bH  = (d.value / maxVal) * chartH;
-    const y   = padT + chartH - bH;
+    const x  = padL + i * (barW + gap) + gap / 2;
+    const bH = (d.value / maxVal) * chartH;
+    const y  = padT + chartH - bH;
 
-    // Gradiente
     const grad = ctx.createLinearGradient(x, y, x, padT + chartH);
     grad.addColorStop(0, d.color);
     grad.addColorStop(1, d.color + '66');
@@ -493,15 +538,13 @@ function drawBarChart(stats) {
     ctx.closePath();
     ctx.fill();
 
-    // Valor sobre la barra
     ctx.fillStyle = '#1e1b2e';
-    ctx.font = 'bold 13px Segoe UI, system-ui, sans-serif';
+    ctx.font      = 'bold 13px Segoe UI, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(d.value, x + barW / 2, y - 6);
 
-    // Etiqueta
     ctx.fillStyle = '#6b7280';
-    ctx.font = '11px Segoe UI, system-ui, sans-serif';
+    ctx.font      = '11px Segoe UI, system-ui, sans-serif';
     ctx.fillText(d.label, x + barW / 2, padT + chartH + 18);
   });
 }
@@ -514,14 +557,10 @@ function initTabs() {
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const target = btn.dataset.tab;
-
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-
       btn.classList.add('active');
       document.getElementById(`tab-${target}`).classList.add('active');
-
-      // Cargar datos al cambiar de tab
       if (target === 'actividad') loadActivity();
       if (target === 'stats')     loadStats();
     });
@@ -533,10 +572,7 @@ function initTabs() {
    ========================================== */
 
 document.addEventListener('DOMContentLoaded', () => {
-  // Tabs
   initTabs();
-
-  // Catálogo inicial
   renderCatalog(CATALOG);
 
   // Filtros
@@ -546,15 +582,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Formulario
   document.getElementById('addPeluche').addEventListener('submit', handleAddPeluche);
-
-  // Limpiar errores al escribir
-  ['f-nombre','f-categoria','f-precio'].forEach(id => {
-    document.getElementById(id).addEventListener('input', () => {
-      document.getElementById(id).classList.remove('invalid');
-    });
+  ['f-nombre', 'f-categoria', 'f-precio'].forEach(id => {
+    document.getElementById(id).addEventListener('input', () =>
+      document.getElementById(id).classList.remove('invalid')
+    );
   });
 
-  // Actividad — botón refrescar
+  // Actividad
   document.getElementById('refreshActivity').addEventListener('click', loadActivity);
   document.getElementById('activityFilter').addEventListener('change', loadActivity);
 
@@ -566,8 +600,11 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('modalRegisterQuery').addEventListener('click', () => {
     if (_currentPeluche) registerQueryEvent(_currentPeluche);
   });
+  document.getElementById('modalDeleteBtn').addEventListener('click', () => {
+    if (_currentPeluche) confirmDelete(_currentPeluche);
+  });
 
-  // Health check inicial y periódico
+  // Health check
   checkApiHealth();
   setInterval(checkApiHealth, 30_000);
 });
