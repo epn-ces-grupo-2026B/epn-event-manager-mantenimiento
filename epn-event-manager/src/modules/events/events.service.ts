@@ -137,10 +137,26 @@ export class EventsService {
     ]);
 
     const merged = [
-      ...creates.map((e) => ({ ...e, _table: 'create_events', occurredAt: e.recorded_at ?? null })),
-      ...updates.map((e) => ({ ...e, _table: 'update_events', occurredAt: e.timestamp ?? null })),
-      ...deletes.map((e) => ({ ...e, _table: 'delete_events', occurredAt: e.createdAt ?? null })),
-      ...queries.map((e) => ({ ...e, _table: 'query_events',  occurredAt: e.event_date ?? null })),
+      ...creates.map((e) => ({
+        ...e,
+        _table: 'create_events',
+        occurredAt: e.recorded_at ?? null,
+      })),
+      ...updates.map((e) => ({
+        ...e,
+        _table: 'update_events',
+        occurredAt: e.timestamp ?? null,
+      })),
+      ...deletes.map((e) => ({
+        ...e,
+        _table: 'delete_events',
+        occurredAt: e.createdAt ?? null,
+      })),
+      ...queries.map((e) => ({
+        ...e,
+        _table: 'query_events',
+        occurredAt: e.event_date ?? null,
+      })),
     ];
 
     merged.sort((a, b) => {
@@ -178,8 +194,8 @@ export class EventsService {
     ]);
     return [
       ...creates.map((e) => ({ ...e, occurredAt: e.recorded_at ?? null })),
-      ...updates.map((e) => ({ ...e, occurredAt: e.timestamp  ?? null })),
-      ...deletes.map((e) => ({ ...e, occurredAt: e.createdAt  ?? null })),
+      ...updates.map((e) => ({ ...e, occurredAt: e.timestamp ?? null })),
+      ...deletes.map((e) => ({ ...e, occurredAt: e.createdAt ?? null })),
       ...queries.map((e) => ({ ...e, occurredAt: e.event_date ?? null })),
     ];
   }
@@ -195,8 +211,8 @@ export class EventsService {
     ]);
     return [
       ...creates.map((e) => ({ ...e, occurredAt: e.recorded_at ?? null })),
-      ...updates.map((e) => ({ ...e, occurredAt: e.timestamp  ?? null })),
-      ...deletes.map((e) => ({ ...e, occurredAt: e.createdAt  ?? null })),
+      ...updates.map((e) => ({ ...e, occurredAt: e.timestamp ?? null })),
+      ...deletes.map((e) => ({ ...e, occurredAt: e.createdAt ?? null })),
       ...queries.map((e) => ({ ...e, occurredAt: e.event_date ?? null })),
     ];
   }
